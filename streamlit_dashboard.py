@@ -297,10 +297,13 @@ elif page == "Eksplorasi Data":
     st.dataframe(X_all.describe().T, use_container_width=True)
     st.markdown("### Distribusi 7 kelas cacat baja")
     dist = y_all.value_counts().reindex(class_names, fill_value=0).rename_axis("Kelas").reset_index(name="Jumlah")
-    st.plotly_chart(
-        px.bar(dist, x="Kelas", y="Jumlah", text="Jumlah", title="Distribusi Kelas Cacat Baja"),
-        use_container_width=True
+    fig_dist = px.bar(
+        dist, x="Kelas", y="Jumlah", text="Jumlah",
+        title="Distribusi Kelas Cacat Baja"
     )
+    fig_dist.update_traces(textposition="outside", texttemplate="%{y}", cliponaxis=False)
+    fig_dist.update_layout(yaxis_title="Jumlah Sampel", xaxis_title="Kelas Cacat")
+    st.plotly_chart(fig_dist, use_container_width=True)
     st.markdown("### Heatmap korelasi 14 fitur pertama")
     corr = X_all[feature_names[:14]].corr()
     fig = go.Figure(go.Heatmap(
@@ -524,6 +527,268 @@ elif page == "Sistem Fuzzy":
         use_container_width=True
     )
     st.caption("Tabel hasil fuzzy merupakan output seluruh data uji dari Cell 12 notebook.")
+
+# ------------------------ PANDUAN TAHAPAN & ISTILAH ---------------------------
+elif page == "Panduan Tahapan & Istilah":
+    st.title("📘 Panduan Belajar: Tahapan, Metode, dan Istilah")
+    st.write(
+        "Halaman ini menjelaskan apa yang dikerjakan setiap tahap, mengapa tahap itu diperlukan, "
+        "bagaimana membaca hasilnya, dan arti istilah teknis yang muncul pada dashboard. "
+        "Angka hasil eksperimen tetap diambil dari artefak notebook; penjelasan di bawah "
+        "merupakan panduan untuk memahami prosesnya."
+    )
+
+    st.header("1. Gambaran umum penelitian")
+    st.markdown(
+        "Penelitian ini membangun sistem untuk **mengklasifikasikan jenis cacat pada permukaan baja** "
+        "dan memberikan **prioritas inspeksi**. Dataset memiliki 1.941 sampel, 27 fitur masukan, "
+        "dan 7 kelas cacat. Fitur adalah informasi yang dipakai model untuk belajar; kelas/label "
+        "adalah kategori cacat yang ingin diprediksi."
+    )
+    st.markdown(
+        "**Alur singkat:** Dataset → eksplorasi data → preprocessing → GA memilih fitur → "
+        "PSO mencari hyperparameter MLP → membandingkan enam model → evaluasi → "
+        "Fuzzy memberi tingkat risiko/prioritas inspeksi."
+    )
+
+    st.header("2. Eksplorasi data (EDA)")
+    st.markdown(
+        "**EDA (Exploratory Data Analysis)** berarti pemeriksaan awal untuk memahami data sebelum "
+        "membangun model. Pada notebook, EDA menampilkan statistik deskriptif, distribusi tujuh kelas, "
+        "dan heatmap korelasi untuk 14 fitur pertama."
+    )
+    with st.expander("Arti istilah pada EDA", expanded=False):
+        st.markdown(
+            "- **Sampel/baris:** satu catatan pengamatan cacat baja.\n"
+            "- **Fitur:** kolom karakteristik, misalnya luas piksel, perimeter, luminositas, atau indeks bentuk.\n"
+            "- **Target/label:** kelas cacat yang menjadi jawaban yang ingin diprediksi.\n"
+            "- **Distribusi kelas:** jumlah sampel pada setiap jenis cacat. Jika batang berbeda tinggi, jumlah data tiap kelas tidak sama.\n"
+            "- **Missing value:** nilai yang kosong/tidak tersedia.\n"
+            "- **Statistik deskriptif:** ringkasan seperti mean (rata-rata), std (simpangan baku), minimum, kuartil, dan maksimum.\n"
+            "- **Korelasi:** ukuran hubungan linear dua fitur; nilainya berkisar -1 sampai +1. Korelasi bukan bukti sebab-akibat.\n"
+            "- **Heatmap:** peta warna untuk memudahkan melihat besar dan arah korelasi."
+        )
+    st.info("Cara menjelaskan: ‘EDA dilakukan untuk memahami distribusi kelas, memeriksa kelengkapan data, melihat rentang nilai fitur, dan mengamati hubungan antarfitur sebelum pemodelan.’")
+
+    st.header("3. Preprocessing")
+    st.markdown(
+        "Preprocessing adalah tahap menyiapkan data agar dapat digunakan secara konsisten oleh model. "
+        "Notebook membagi data menjadi 80% training dan 20% testing dengan `stratify`, lalu "
+        "menggunakan StandardScaler. Data uji asli juga disimpan sebelum scaling untuk kebutuhan Fuzzy pada LogOfAreas."
+    )
+    with st.expander("Arti istilah preprocessing", expanded=False):
+        st.markdown(
+            "- **Training data:** data untuk melatih model mengenali pola.\n"
+            "- **Testing data:** data terpisah untuk mengukur performa pada sampel yang tidak dipakai melatih model.\n"
+            "- **Train-test split:** proses membagi dataset menjadi data training dan testing.\n"
+            "- **Stratified split:** pembagian yang menjaga proporsi setiap kelas tetap sebanding pada train dan test.\n"
+            "- **Random state 42:** angka pengunci acak agar pembagian dapat diulang dengan hasil yang konsisten.\n"
+            "- **StandardScaler:** mengubah skala fitur berdasarkan rata-rata dan simpangan baku data training; secara umum menghasilkan nilai terstandar.\n"
+            "- **Data leakage:** kebocoran informasi dari data uji ke proses pelatihan. Karena itu scaler di-fit pada data training, lalu hanya digunakan untuk transform data test."
+        )
+    st.info("Cara menjelaskan: ‘Pembagian stratified menjaga proporsi kelas pada data latih dan uji. StandardScaler menyetarakan skala fitur agar fitur dengan rentang besar tidak mendominasi hanya karena satuannya.’")
+
+    st.header("4. Genetic Algorithm (GA) — seleksi fitur")
+    st.markdown(
+        "**Fungsi GA:** mencari kombinasi fitur yang paling berguna untuk klasifikasi. Dalam notebook, "
+        "setiap fitur diwakili gen biner: 1 berarti dipilih dan 0 berarti tidak dipilih. Satu kromosom "
+        "adalah satu kombinasi fitur. Fitness dihitung dari rata-rata F1-Macro cross-validation dikurangi penalti jumlah fitur."
+    )
+    ga_steps = [
+        ("Inisialisasi populasi", "Membuat kumpulan awal kromosom/kombinasi fitur."),
+        ("Evaluasi fitness", "Mengukur kualitas tiap kombinasi fitur dengan MLP dan Stratified 3-Fold Cross Validation."),
+        ("Tournament selection", "Memilih induk dengan mengadu beberapa kandidat; kandidat dengan fitness lebih baik lebih berpeluang terpilih."),
+        ("Crossover", "Menggabungkan bagian kromosom dua induk untuk menghasilkan kombinasi fitur baru."),
+        ("Bit-flip mutation", "Membalik gen 0 menjadi 1 atau 1 menjadi 0 agar muncul variasi kombinasi."),
+        ("Elitism", "Mempertahankan individu terbaik agar tidak hilang pada generasi berikutnya."),
+        ("Repair chromosome", "Memastikan jumlah fitur tetap berada pada batas minimum 3 dan maksimum 15."),
+        ("Pengulangan generasi", "Mengulangi evaluasi dan pembentukan populasi sampai 10 generasi pada setiap run.")
+    ]
+    for i, (name, desc) in enumerate(ga_steps, 1):
+        st.markdown(f"**{i}. {name}** — {desc}")
+    st.markdown("**Konfigurasi GA pada notebook:** populasi 12, generasi 10, crossover rate 0,8, mutation rate 0,1, tournament size 2, elitism 1, batas fitur 3–15, 3-fold CV, dan 3 run independen.")
+    with st.expander("Arti istilah GA", expanded=False):
+        st.markdown(
+            "- **Gen:** satu posisi yang mewakili satu fitur.\n"
+            "- **Kromosom:** susunan gen yang mewakili satu kandidat subset fitur.\n"
+            "- **Populasi:** kumpulan kromosom dalam satu generasi.\n"
+            "- **Generasi:** satu putaran evaluasi dan pembentukan populasi baru.\n"
+            "- **Fitness:** skor untuk menilai baik atau tidaknya kandidat. Di sini fitness = F1-Macro CV − penalti fitur.\n"
+            "- **Crossover:** proses kawin silang/menggabungkan dua induk.\n"
+            "- **Mutation:** perubahan acak pada gen.\n"
+            "- **Elitism:** menyimpan kandidat terbaik.\n"
+            "- **Cross-validation (CV):** membagi data training menjadi beberapa lipatan; model dilatih dan divalidasi bergantian.\n"
+            "- **F1-Macro:** rata-rata F1 dari seluruh kelas dengan bobot sama untuk setiap kelas.\n"
+            "- **Feature penalty:** pengurang skor agar GA juga mempertimbangkan jumlah fitur, bukan hanya performa."
+        )
+    st.success(f"Hasil GA pada artefak saat ini: {len(feature_names)} fitur awal dan {len(selected_features)} fitur terpilih.")
+    st.caption("Jumlah fitur terpilih berasal dari ga_selected_features pada pipeline_artifacts.pkl.")
+    st.info("Cara menjelaskan: ‘GA tidak mengubah label cacat. GA memilih kolom masukan yang paling membantu model, sehingga proses klasifikasi dapat menggunakan subset fitur.’")
+
+    st.header("5. Particle Swarm Optimization (PSO) — optimasi hyperparameter")
+    st.markdown(
+        "**Fungsi PSO:** mencari kombinasi pengaturan model MLP yang memberikan F1-Macro cross-validation terbaik. "
+        "Setiap partikel mewakili satu kandidat nilai hidden layer 1, hidden layer 2, dan learning rate."
+    )
+    pso = artifacts.get("pso_params", {})
+    metric_row([
+        ("Hidden Layer 1 terpilih", pso.get("h1", "-")),
+        ("Hidden Layer 2 terpilih", pso.get("h2", "-")),
+        ("Learning Rate terpilih", f'{pso.get("lr", 0):.6f}' if pso else "-")
+    ])
+    pso_steps = [
+        ("Inisialisasi partikel", "Membuat 6 kandidat awal di dalam batas pencarian."),
+        ("Evaluasi kandidat", "Setiap kandidat dinilai menggunakan MLP dan Stratified 3-Fold CV."),
+        ("Personal Best (pbest)", "Menyimpan posisi terbaik yang pernah dicapai oleh masing-masing partikel."),
+        ("Global Best (gbest)", "Menyimpan posisi terbaik dari seluruh partikel."),
+        ("Pembaruan kecepatan dan posisi", "Partikel bergerak dengan mempertimbangkan momentum, pengalaman terbaiknya, dan pengalaman terbaik kelompok."),
+        ("Iterasi berikutnya", "Proses diulang sampai 6 iterasi, lalu kombinasi terbaik dipakai untuk Model C dan D.")
+    ]
+    for i, (name, desc) in enumerate(pso_steps, 1):
+        st.markdown(f"**{i}. {name}** — {desc}")
+    st.markdown("**Konfigurasi PSO:** 6 partikel, 6 iterasi, inertia weight 0,7, c1 = 1,5, c2 = 1,5; batas h1 = 32–128, h2 = 16–96, learning rate = 0,0005–0,01; 3-fold CV. Total evaluasi kandidat maksimum = 36.")
+    with st.expander("Arti istilah PSO", expanded=False):
+        st.markdown(
+            "- **Partikel:** satu kandidat kombinasi hyperparameter.\n"
+            "- **Posisi:** nilai hyperparameter yang sedang dicoba partikel.\n"
+            "- **Kecepatan (velocity):** arah dan besar perubahan posisi partikel.\n"
+            "- **Inertia weight (w):** pengaruh kecepatan sebelumnya terhadap gerakan berikutnya.\n"
+            "- **Cognitive coefficient (c1):** bobot tarikan menuju pengalaman terbaik partikel sendiri.\n"
+            "- **Social coefficient (c2):** bobot tarikan menuju pengalaman terbaik seluruh kelompok.\n"
+            "- **Personal Best (pbest):** posisi terbaik milik satu partikel.\n"
+            "- **Global Best (gbest):** posisi terbaik seluruh partikel.\n"
+            "- **Hyperparameter:** pengaturan model yang ditentukan sebelum pelatihan, bukan bobot yang dipelajari langsung dari data.\n"
+            "- **Hidden layer:** lapisan tersembunyi pada jaringan saraf.\n"
+            "- **Neuron:** unit pemroses di dalam lapisan jaringan saraf.\n"
+            "- **Learning rate:** ukuran langkah pembaruan bobot saat pelatihan."
+        )
+    st.info("Cara menjelaskan: ‘Setelah fitur dipilih GA, PSO mencari pengaturan MLP yang paling sesuai. Jadi GA mengoptimalkan input/fitur, sedangkan PSO mengoptimalkan pengaturan model.’")
+
+    st.header("6. Model klasifikasi: MLP dan 1D-CNN")
+    st.markdown(
+        "Model klasifikasi mempelajari hubungan antara fitur masukan dan label cacat. Notebook membandingkan enam konfigurasi berikut."
+    )
+    st.table(pd.DataFrame([
+        ["Model A", "Baseline MLP", "Semua fitur, MLP dasar"],
+        ["Model B", "GA + MLP", "Fitur hasil GA, MLP"],
+        ["Model C", "PSO + MLP", "Semua fitur, hyperparameter MLP hasil PSO"],
+        ["Model D", "GA + PSO + MLP", "Fitur GA dan hyperparameter PSO"],
+        ["Model E", "1D-CNN (All Features)", "Semua fitur, CNN 1 dimensi"],
+        ["Model F", "GA + 1D-CNN", "Fitur hasil GA, CNN 1 dimensi"]
+    ], columns=["Model", "Konfigurasi", "Makna"]))
+    with st.expander("Apa arti MLP?", expanded=False):
+        st.markdown(
+            "**MLP (Multi-Layer Perceptron)** adalah jaringan saraf tiruan yang memiliki lapisan input, "
+            "satu atau lebih hidden layer, dan lapisan output. Data fitur diteruskan melalui neuron dan bobot "
+            "untuk menghasilkan prediksi kelas. Pada Model C dan D, ukuran dua hidden layer serta learning rate "
+            "menggunakan hasil optimasi PSO."
+        )
+    with st.expander("Apa arti 1D-CNN?", expanded=False):
+        st.markdown(
+            "**1D-CNN (One-Dimensional Convolutional Neural Network)** adalah jaringan saraf yang menggunakan "
+            "operasi konvolusi satu dimensi. Pada notebook, 27 fitur tabular diperlakukan sebagai satu kanal "
+            "urutan fitur. Arsitektur yang digunakan memiliki convolution layer, batch normalization, ReLU, "
+            "adaptive pooling, dropout, dan fully connected layer untuk menghasilkan tujuh kelas."
+        )
+    with st.expander("Istilah pelatihan model", expanded=False):
+        st.markdown(
+            "- **Epoch:** satu kali model melewati seluruh data training.\n"
+            "- **Batch:** sebagian data yang diproses dalam satu langkah pelatihan.\n"
+            "- **Weight/bobot:** nilai yang dipelajari model untuk menghubungkan neuron.\n"
+            "- **Loss function:** ukuran kesalahan prediksi yang diminimalkan saat pelatihan.\n"
+            "- **Optimizer:** algoritma untuk memperbarui bobot berdasarkan gradien.\n"
+            "- **Dropout:** teknik regularisasi yang menonaktifkan sebagian unit secara acak saat training untuk membantu mengurangi overfitting.\n"
+            "- **Overfitting:** kondisi ketika model sangat baik pada data training tetapi kurang mampu pada data baru."
+        )
+
+    st.header("7. Perbandingan dan evaluasi model")
+    st.markdown(
+        "Perbandingan dilakukan menggunakan data testing yang sama. Tujuannya melihat dampak seleksi fitur, "
+        "optimasi hyperparameter, dan jenis arsitektur terhadap performa klasifikasi."
+    )
+    with st.expander("Arti metrik evaluasi", expanded=False):
+        st.markdown(
+            "- **Accuracy:** proporsi seluruh prediksi yang benar.\n"
+            "- **Precision:** dari semua prediksi suatu kelas, berapa bagian yang benar.\n"
+            "- **Recall:** dari seluruh sampel aktual suatu kelas, berapa bagian yang berhasil ditemukan.\n"
+            "- **F1-Score:** gabungan Precision dan Recall menggunakan rata-rata harmonik.\n"
+            "- **Macro average:** menghitung metrik per kelas lalu merata-ratakannya dengan bobot sama. Berguna saat jumlah sampel antar kelas tidak seimbang.\n"
+            "- **Weighted average:** rata-rata metrik dengan bobot sesuai jumlah sampel setiap kelas.\n"
+            "- **Support:** jumlah sampel aktual pada masing-masing kelas.\n"
+            "- **Confusion Matrix:** tabel yang membandingkan kelas aktual dengan kelas prediksi. Diagonal berarti prediksi benar; di luar diagonal berarti salah klasifikasi.\n"
+            "- **True label:** kelas sebenarnya. **Predicted label:** kelas hasil prediksi model."
+        )
+    st.markdown("**Cara membaca Confusion Matrix:** lihat nilai diagonal untuk jumlah prediksi benar pada tiap kelas. Nilai di luar diagonal menunjukkan kelas yang tertukar. Periksa juga Precision, Recall, dan F1 per kelas agar kelemahan model pada kelas tertentu tidak tertutup oleh Accuracy keseluruhan.")
+    st.info("Cara menjelaskan: ‘Model terbaik tidak ditentukan hanya dari Accuracy. Kami juga melihat Precision, Recall, dan F1-Macro agar performa ketujuh kelas ikut diperhatikan.’")
+
+    st.header("8. Fuzzy Inference System — prioritas inspeksi")
+    st.markdown(
+        "Setelah model menghasilkan kelas cacat, Fuzzy menjadi lapisan pendukung keputusan untuk menghitung Risk Score. "
+        "Notebook menggunakan tiga komponen: confidence prediksi, nilai severity kelas cacat, dan LogOfAreas yang dinormalisasi."
+    )
+    st.markdown("**Rumus dasar Risk Score pada notebook:**")
+    st.latex(r"Risk = 0.40(Confidence) + 0.30(Normalized\ Area) + 0.30(Severity)")
+    st.markdown(
+        "Selain skor dasar, notebook menghitung fungsi keanggotaan trapezoidal dan triangular untuk confidence "
+        "dan area. Aturan accept/reject dapat menyesuaikan skor pada kondisi tertentu. Nilai LogOfAreas diambil "
+        "dari data uji asli sebelum standardisasi, kemudian dinormalisasi dengan nilai minimum dan maksimum "
+        "LogOfAreas pada data uji."
+    )
+    st.table(pd.DataFrame([
+        ["Accept", "Risk < 0,30", "Dapat diterima berdasarkan aturan sistem"],
+        ["Monitor", "0,30 ≤ Risk < 0,55", "Perlu dipantau"],
+        ["Rework", "0,55 ≤ Risk < 0,78", "Perlu pengerjaan/perbaikan ulang"],
+        ["Reject", "Risk ≥ 0,78", "Masuk kategori penolakan menurut aturan sistem"]
+    ], columns=["Keputusan", "Batas Risk Score", "Makna"]))
+    with st.expander("Arti istilah Fuzzy", expanded=False):
+        st.markdown(
+            "- **Fuzzy Logic:** pendekatan yang menangani derajat keanggotaan, tidak hanya benar/salah secara mutlak.\n"
+            "- **Membership function:** fungsi yang mengubah nilai input menjadi derajat keanggotaan antara 0 dan 1.\n"
+            "- **Trapezoidal MF (trapmf):** fungsi keanggotaan berbentuk trapesium.\n"
+            "- **Triangular MF (trimf):** fungsi keanggotaan berbentuk segitiga.\n"
+            "- **Confidence:** probabilitas tertinggi yang dikeluarkan model untuk kelas prediksi; bukan jaminan bahwa prediksi pasti benar.\n"
+            "- **Severity:** nilai tingkat keparahan yang ditetapkan untuk setiap kelas cacat melalui SEVERITY_MAP.\n"
+            "- **LogOfAreas:** fitur yang merepresentasikan logaritma area cacat pada dataset.\n"
+            "- **Normalisasi:** mengubah nilai ke skala yang ditentukan, pada tahap ini rentang 0 sampai 1.\n"
+            "- **Risk Score:** skor risiko gabungan yang digunakan untuk menentukan kategori prioritas."
+        )
+    st.warning("Catatan akademik: Accept/Monitor/Rework/Reject adalah kategori keputusan dari aturan pada notebook. Hasil ini merupakan dukungan keputusan berdasarkan fitur dataset, bukan pengganti pemeriksaan mutu fisik atau standar keselamatan industri.")
+
+    st.header("9. Prediksi Real-Time")
+    st.markdown(
+        "Menu prediksi menerima nilai fitur dari pengguna, menerapkan scaler yang sudah dilatih, memilih kolom GA, "
+        "lalu menggunakan final_model (Model D: GA + PSO + MLP) untuk memprediksi kelas dan confidence. "
+        "Setelah itu sistem menghitung Risk Score dan kategori inspeksi. Prediksi pada dashboard ini berbasis "
+        "input angka fitur, bukan analisis gambar kamera secara langsung."
+    )
+    st.header("10. Kamus istilah singkat")
+    glossary = pd.DataFrame([
+        ["Dataset", "Kumpulan data yang digunakan dalam penelitian."],
+        ["Fitur (feature)", "Variabel/kolom masukan yang menggambarkan karakteristik sampel."],
+        ["Target/label", "Kelas yang ingin diprediksi oleh model."],
+        ["Klasifikasi", "Proses memetakan sampel ke salah satu kelas."],
+        ["Algoritma", "Langkah komputasi untuk menyelesaikan suatu tugas."],
+        ["Model", "Sistem hasil pelatihan yang mempelajari pola dari data."],
+        ["Parameter", "Nilai internal model yang dipelajari saat training, misalnya bobot jaringan."],
+        ["Hyperparameter", "Pengaturan proses/model yang ditentukan sebelum atau selama pencarian, misalnya jumlah neuron dan learning rate."],
+        ["Fitness", "Skor kualitas kandidat pada Genetic Algorithm."],
+        ["Iterasi", "Satu putaran pembaruan partikel pada PSO."],
+        ["Generasi", "Satu putaran populasi pada GA."],
+        ["Validasi silang", "Evaluasi berulang pada beberapa lipatan data training."],
+        ["Prediksi", "Keluaran model untuk sampel yang diberikan."],
+        ["Artefak", "File hasil penyimpanan model, scaler, label encoder, dan hasil eksperimen untuk dipakai dashboard."]
+    ], columns=["Istilah", "Arti sederhana"])
+    st.dataframe(glossary, use_container_width=True, hide_index=True)
+
+    st.header("11. Contoh narasi singkat untuk dosen")
+    st.success(
+        "‘Penelitian ini mengembangkan sistem klasifikasi cacat baja. Data terlebih dahulu dieksplorasi dan "
+        "dipersiapkan melalui stratified split serta standardisasi. Genetic Algorithm digunakan untuk memilih "
+        "fitur yang relevan, kemudian Particle Swarm Optimization mencari hyperparameter MLP terbaik. "
+        "Selanjutnya enam konfigurasi MLP dan 1D-CNN dibandingkan menggunakan metrik evaluasi. Model terpilih "
+        "menghasilkan prediksi kelas cacat, lalu Fuzzy Inference System mengolah confidence, severity, dan "
+        "ukuran area untuk menghasilkan Risk Score serta prioritas inspeksi.’"
+    )
 
 # --------------------------- PREDIKSI REAL-TIME -------------------------------
 elif page == "Prediksi Real-Time":
