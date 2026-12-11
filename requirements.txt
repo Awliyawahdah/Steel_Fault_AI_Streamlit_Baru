@@ -1,0 +1,9 @@
+streamlit>=1.32
+pandas
+numpy
+scikit-learn
+matplotlib
+seaborn
+joblib
+plotly
+torch
